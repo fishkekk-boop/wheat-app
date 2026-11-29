@@ -165,7 +165,8 @@ def test_refresh_rejects_access_token(client, account):
     r = client.post(REFRESH_URL, json={"refresh_token": reg["access_token"]})
 
     assert r.status_code == 401
-    assert r.json()["error_code"] == "AUTHENTICATION_FAILED"
+    # 刷新端点对外只有 REFRESH_TOKEN_INVALID 一个码（重放除外）
+    assert r.json()["error_code"] == "REFRESH_TOKEN_INVALID"
 
 
 @pytest.mark.parametrize(

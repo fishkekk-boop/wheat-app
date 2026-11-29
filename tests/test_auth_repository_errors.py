@@ -18,7 +18,7 @@ from wheat_app.features.auth.models import (
     UserRole,
     UserStatus,
 )
-from wheat_app.features.auth.repository_sql import SQLAlchemyAuthRepository
+from wheat_app.features.auth.repository_auth_sql import SQLAlchemyAuthRepository
 
 
 async def _create_user(repo, account: str, *, email: str | None = None) -> User:

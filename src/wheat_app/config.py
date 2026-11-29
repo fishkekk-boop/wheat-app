@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     workers: int = 1
     access_token_expire_minutes: int = 15
     algorithm: str
-    refresh_token_expire_minutes: int = 60 * 24 * 7
+    refresh_token_expire_days: int = 7
 
     # 配置如何从环境中读取
     model_config = SettingsConfigDict(

@@ -78,7 +78,7 @@ uv run pytest -q --cov=src
 | `ENV` / `APP_ENV` | 运行环境（dev/test/prod） | `dev` |
 | `DEBUG` | 是否开启调试/重载 | `false` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | access token 有效期 | `15` |
-| `REFRESH_TOKEN_EXPIRE_MINUTES` | refresh token 有效期 | `10080`（7 天） |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | refresh token 有效期（天） | `7` |
 
 ## API 端点
 

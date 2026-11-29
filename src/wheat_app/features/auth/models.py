@@ -1,6 +1,7 @@
 # src/wheat_app/features/auth/models.py
 """Auth 领域模型（纯 Pydantic，不依赖数据库/传输层）。"""
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated
 from uuid import UUID
@@ -80,3 +81,40 @@ class AuthIdentity(BaseModel):
         if self.provider is AuthProvider.PASSWORD and not self.secret_hash:
             raise ValueError("password 登录方式必须提供 secret_hash")
         return self
+
+
+@dataclass(frozen=True)
+class Tokens:
+    access_token: str
+    refresh_token: str
+
+
+@dataclass(frozen=True)
+class AuthSession(Tokens):
+    """一次认证会话的领域结果：谁 + 一对新 token。"""
+
+    user: User
+
+
+class RevokedReason(StrEnum):
+    """令牌被撤销的原因。"""
+
+    LOGOUT = "logout"
+    REUSE_DETECTED = "reuse_detected"
+    ADMIN_REVOKED = "admin_revoked"
+    PASSWORD_CHANGED = "password_changed"
+
+
+class RefreshToken(BaseModel):
+    """刷新令牌的领域模型"""
+
+    id: UUID
+    user_id: UUID
+    family_id: UUID
+    generation: Annotated[int, Field(ge=0)]
+    expires_at: AwareDatetime
+    consumed_at: AwareDatetime | None = None
+    revoked_at: AwareDatetime | None = None
+    revoked_reason: RevokedReason | None = None
+    created_at: AwareDatetime
+    updated_at: AwareDatetime

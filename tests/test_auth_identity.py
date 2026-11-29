@@ -17,8 +17,13 @@ from wheat_app.features.auth.exceptions import (
     ProviderAlreadyBound,
 )
 from wheat_app.features.auth.models import AuthProvider
-from wheat_app.features.auth.repository_sql import SQLAlchemyAuthRepository
-from wheat_app.features.auth.service import AuthService
+from wheat_app.features.auth.repository_auth_sql import SQLAlchemyAuthRepository
+from wheat_app.features.auth.repository_refresh_sql import (
+    SQLAlchemyRefreshTokenRepository,
+)
+from wheat_app.features.auth.security_events_sql import PostgresSecurityEventStore
+from wheat_app.features.auth.service_auth import AuthService
+from wheat_app.features.auth.service_token import TokenService
 
 REGISTER_URL = "/auth/register/password"
 ME_URL = "/auth/users/me"
@@ -42,8 +47,21 @@ def _unbind_url(provider: str) -> str:
     return f"/auth/users/me/identities/{provider}"
 
 
-async def _user_with_password(repo, account="alice"):
-    return await repo.create_user_with_identity(
+def _services(session, factory) -> tuple[SQLAlchemyAuthRepository, AuthService]:
+    """测试用的最小组装。
+
+    两个仓库必须共享同一个 session：refresh 轮换要「消费旧令牌 + 写新令牌」
+    落在同一事务里，否则重放检测和原子性都不成立。
+    """
+    auth_repo = SQLAlchemyAuthRepository(session)
+    token_service = TokenService(
+        SQLAlchemyRefreshTokenRepository(session), PostgresSecurityEventStore(factory)
+    )
+    return auth_repo, AuthService(auth_repo, token_service)
+
+
+async def _user_with_password(auth_repo, account="alice"):
+    return await auth_repo.create_user_with_identity(
         provider=AuthProvider.PASSWORD,
         identifier=account,
         nickname=account.capitalize(),
@@ -57,9 +75,8 @@ async def _user_with_password(repo, account="alice"):
 
 async def test_bind_email_adds_second_identity(factory):
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
 
         identity = await service.bind_identifier(
             user=user, provider=AuthProvider.EMAIL, identifier="alice@example.com"
@@ -67,20 +84,19 @@ async def test_bind_email_adds_second_identity(factory):
 
         assert identity.provider is AuthProvider.EMAIL
         assert identity.user_id == user.id
-        assert len(await repo.get_identities_by_user_id(user.id)) == 2
+        assert len(await auth_repo.get_identities_by_user_id(user.id)) == 2
 
 
 async def test_bind_identifier_already_used_by_other_user(factory):
     """同一个邮箱被别的账号占了 → IdentifierAlreadyBound。"""
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        alice = await _user_with_password(repo, "alice")
+        auth_repo, service = _services(session, factory)
+        alice = await _user_with_password(auth_repo, "alice")
         await service.bind_identifier(
             user=alice, provider=AuthProvider.EMAIL, identifier="shared@example.com"
         )
 
-        bob = await _user_with_password(repo, "bob")
+        bob = await _user_with_password(auth_repo, "bob")
         with pytest.raises(IdentifierAlreadyBound):
             await service.bind_identifier(
                 user=bob, provider=AuthProvider.EMAIL, identifier="shared@example.com"
@@ -90,9 +106,8 @@ async def test_bind_identifier_already_used_by_other_user(factory):
 async def test_bind_same_provider_twice_rejected(factory):
     """一个用户同一 provider 只能有一条身份。"""
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
 
         with pytest.raises(ProviderAlreadyBound):
             await service.bind_identifier(
@@ -107,9 +122,9 @@ async def test_add_identity_to_unknown_user_raises_not_found(factory):
     from uuid import uuid4
 
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
+        auth_repo = SQLAlchemyAuthRepository(session)
         with pytest.raises(EntityNotFound):
-            await repo.add_identity(
+            await auth_repo.add_identity(
                 user_id=uuid4(),
                 provider=AuthProvider.EMAIL,
                 identifier="ghost@example.com",
@@ -121,9 +136,8 @@ async def test_add_identity_to_unknown_user_raises_not_found(factory):
 
 async def test_unbind_last_identity_rejected(factory):
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
 
         with pytest.raises(LastIdentityRequired):
             await service.unbind_identifier(
@@ -133,9 +147,8 @@ async def test_unbind_last_identity_rejected(factory):
 
 async def test_unbind_removes_that_identity(factory):
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
         await service.bind_identifier(
             user=user, provider=AuthProvider.EMAIL, identifier="alice@example.com"
         )
@@ -144,7 +157,7 @@ async def test_unbind_removes_that_identity(factory):
             user=user, provider=AuthProvider.EMAIL, current_password=PASSWORD
         )
 
-        remaining = await repo.get_identities_by_user_id(user.id)
+        remaining = await auth_repo.get_identities_by_user_id(user.id)
         assert len(remaining) == 1
         assert remaining[0].provider is AuthProvider.PASSWORD
 
@@ -152,9 +165,8 @@ async def test_unbind_removes_that_identity(factory):
 async def test_unbind_unknown_provider_returns_not_found(factory):
     """解绑一个自己没绑定的 provider → IdentityNotFound。"""
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
         await service.bind_identifier(
             user=user, provider=AuthProvider.EMAIL, identifier="alice@example.com"
         )
@@ -168,9 +180,8 @@ async def test_unbind_unknown_provider_returns_not_found(factory):
 async def test_unbind_wrong_password_rejected(factory):
     """解绑是敏感操作：密码错 → InvalidCredentials，且身份还在。"""
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
         await service.bind_identifier(
             user=user, provider=AuthProvider.EMAIL, identifier="alice@example.com"
         )
@@ -180,7 +191,7 @@ async def test_unbind_wrong_password_rejected(factory):
                 user=user, provider=AuthProvider.EMAIL, current_password="wrong-pass"
             )
 
-        assert len(await repo.get_identities_by_user_id(user.id)) == 2
+        assert len(await auth_repo.get_identities_by_user_id(user.id)) == 2
 
 
 # ---------------------------------------------------------------- API：更新资料
@@ -242,7 +253,9 @@ def test_other_users_profile_untouched(client, account):
     a = _register(client, **account)
     b = _register(client, account="bob", password="pass12345", nickname="Bob")
 
-    client.patch(UPDATE_URL, json={"nickname": "Alice2"}, headers=_auth(a["access_token"]))
+    client.patch(
+        UPDATE_URL, json={"nickname": "Alice2"}, headers=_auth(a["access_token"])
+    )
 
     me_b = client.get(ME_URL, headers=_auth(b["access_token"])).json()
     assert me_b["nickname"] == "Bob"
@@ -361,9 +374,8 @@ def test_register_defaults_to_role_user(client, account):
 async def test_unbind_preserves_a_usable_identity(factory):
     """解绑后至少要留一条「已验证、可登录」的身份，否则用户会被锁死。"""
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
         # 绑一个未验证的 email 身份（当前没有验证流程，模拟绑定后未验证）
         await service.bind_identifier(
             user=user,
@@ -380,9 +392,8 @@ async def test_unbind_preserves_a_usable_identity(factory):
 
 async def test_unbind_only_unverified_identity_rejected(factory):
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await repo.create_user_with_identity(
+        auth_repo, service = _services(session, factory)
+        user = await auth_repo.create_user_with_identity(
             provider=AuthProvider.PASSWORD,
             identifier="solo",
             nickname="Solo",
@@ -399,9 +410,8 @@ async def test_unbind_only_unverified_identity_rejected(factory):
 async def test_unbind_password_when_only_verified_email_remains_rejected(factory):
     """email 虽已验证，但目前没有邮箱登录入口，解绑密码仍会把用户锁死 → 必须拒绝。"""
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
-        user = await _user_with_password(repo)
+        auth_repo, service = _services(session, factory)
+        user = await _user_with_password(auth_repo)
         await service.bind_identifier(
             user=user,
             provider=AuthProvider.EMAIL,
@@ -414,16 +424,15 @@ async def test_unbind_password_when_only_verified_email_remains_rejected(factory
                 user=user, provider=AuthProvider.PASSWORD, current_password=PASSWORD
             )
 
-        assert len(await repo.get_identities_by_user_id(user.id)) == 2
+        assert len(await auth_repo.get_identities_by_user_id(user.id)) == 2
 
 
 async def test_unbind_without_password_identity_returns_401_not_500(factory):
     """账号只有 email 身份时解绑：应 401，而不是拿空哈希去校验（pwdlib 会抛异常 → 500）。"""
     async with factory() as session:
-        repo = SQLAlchemyAuthRepository(session)
-        service = AuthService(repo)
+        auth_repo, service = _services(session, factory)
         # 只有一条 email 身份，没有 password 身份
-        user = await repo.create_user_with_identity(
+        user = await auth_repo.create_user_with_identity(
             provider=AuthProvider.EMAIL,
             identifier="no-pass@example.com",
             nickname="NoPass",

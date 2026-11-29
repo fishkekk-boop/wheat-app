@@ -82,6 +82,7 @@ class Db:
 
     def get_user_audit(self, account: str):
         """回读用户表里的审计字段（last_login_at 等）。"""
+
         async def go(session):
             row = await session.execute(
                 text(
@@ -97,6 +98,7 @@ class Db:
 
     def add_identity(self, user_id, provider: str, identifier: str) -> None:
         """直接插一条登录方式（测试准备用，绕过 service）。"""
+
         async def go(session):
             await session.execute(
                 text(
@@ -110,6 +112,7 @@ class Db:
 
     def set_role(self, account: str, role: str) -> None:
         """测试准备用：直接改用户角色（绕过业务接口）。"""
+
         async def go(session):
             await session.execute(
                 text(
@@ -190,6 +193,32 @@ class Db:
                 ),
                 {"a": account},
             )
+
+        _run(_with_session(go))
+
+    # ---- refresh token ----
+
+    def refresh_state(self) -> list[dict]:
+        """按 generation 回读 refresh_tokens 的关键列（轮换/消费/撤销状态）。"""
+
+        async def go(session):
+            rows = await session.execute(
+                text(
+                    "SELECT generation, family_id, "
+                    "consumed_at IS NOT NULL AS consumed, "
+                    "revoked_at IS NOT NULL AS revoked, revoked_reason "
+                    "FROM refresh_tokens ORDER BY generation"
+                )
+            )
+            return [dict(row._mapping) for row in rows]
+
+        return _run(_with_session(go))
+
+    def exec_sql(self, sql: str, params: dict | None = None) -> None:
+        """测试准备用：直接改库（造过期令牌、预置撤销等），绕过业务代码。"""
+
+        async def go(session):
+            await session.execute(text(sql), params or {})
 
         _run(_with_session(go))
 

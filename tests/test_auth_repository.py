@@ -12,7 +12,7 @@ import pytest
 
 from wheat_app.core.exceptions import ConflictError, EntityNotFound
 from wheat_app.features.auth.models import AuthProvider
-from wheat_app.features.auth.repository_sql import SQLAlchemyAuthRepository
+from wheat_app.features.auth.repository_auth_sql import SQLAlchemyAuthRepository
 
 
 # ---------------------------------------------------------------- 用例 1

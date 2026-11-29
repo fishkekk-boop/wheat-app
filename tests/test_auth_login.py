@@ -100,9 +100,9 @@ def test_two_logins_get_different_tokens(client, account):
     second = _login(client, **account).json()
 
     assert first["access_token"] != second["access_token"]
-    assert _decode(first["access_token"])["jti"] != _decode(second["access_token"])[
-        "jti"
-    ]
+    assert (
+        _decode(first["access_token"])["jti"] != _decode(second["access_token"])["jti"]
+    )
 
 
 # ---------------------------------------------------------------- 失败路径
@@ -198,10 +198,10 @@ def test_login_persists_audit_fields_to_db(client, db, account):
     """回读校验：API 返回有值不代表真的落库了（曾经这里 NULL 过）。"""
     _register(client, **account)
     body = _login(client, **account).json()
-    assert body["user"]["last_login_at"] is not None   # 响应里有
+    assert body["user"]["last_login_at"] is not None  # 响应里有
 
     audit = db.get_user_audit(account["account"])
-    assert audit.last_login_at is not None             # 库里也必须有
+    assert audit.last_login_at is not None  # 库里也必须有
 
     identity = db.get_identity(account["account"])
     assert identity.last_used_at is not None

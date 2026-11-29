@@ -1,8 +1,7 @@
-# src/wheat_app/features/auth/service.py
+# src/wheat_app/features/auth/service_auth.py
 """Auth 业务逻辑（用例编排层）。"""
 
 import secrets
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -26,33 +25,25 @@ from wheat_app.features.auth.exceptions import (
     IdentityNotFound,
     LastIdentityRequired,
     ProviderAlreadyBound,
+    RefreshTokenInvalid,
     UserDisabled,
     UserNotFound,
 )
 from wheat_app.features.auth.models import (
     AuthIdentity,
     AuthProvider,
+    AuthSession,
     User,
     UserRole,
     UserStatus,
 )
-from wheat_app.features.auth.repository import AuthRepository
+from wheat_app.features.auth.repository_auth import AuthRepository
+from wheat_app.features.auth.service_token import TokenService
 from wheat_app.features.auth.tokens import (
-    create_access_token,
-    create_refresh_token,
     decode_token,
 )
 
 logger = structlog.get_logger(__name__)
-
-
-@dataclass(frozen=True)
-class AuthSession:
-    """一次认证会话的领域结果：谁 + 一对新 token。"""
-
-    user: User
-    access_token: str
-    refresh_token: str
 
 
 class AuthService:
@@ -62,20 +53,22 @@ class AuthService:
     # 否则解绑后用户可能只剩一个"绑了但登不了"的身份。
     _LOGIN_CAPABLE_PROVIDERS = frozenset({AuthProvider.PASSWORD})
 
-    def __init__(self, repo: AuthRepository) -> None:
-        self.repo = repo
+    def __init__(self, auth_repo: AuthRepository, token_service: TokenService) -> None:
+        self.auth_repo = auth_repo
+        self.token_service = token_service
 
     # ---------------------------------------------------------------- 辅助
 
     def _generate_default_nickname(self) -> str:
         return f"{self._DEFAULT_NICKNAME_PREFIX}_{secrets.token_hex(3)}"
 
-    def issue_session(self, user: User) -> AuthSession:
+    async def issue_session(self, user: User) -> AuthSession:
         """为已认证用户签发一对 token。"""
+        tokens = await self.token_service.issue(user.id)
         return AuthSession(
             user=user,
-            access_token=create_access_token(user.id),
-            refresh_token=create_refresh_token(user.id),
+            access_token=tokens.access_token,
+            refresh_token=tokens.refresh_token,
         )
 
     @staticmethod
@@ -96,7 +89,7 @@ class AuthService:
         is_verified: bool = False,
     ) -> User:
         try:
-            return await self.repo.create_user_with_identity(
+            return await self.auth_repo.create_user_with_identity(
                 provider=provider,
                 identifier=identifier,
                 nickname=nickname,
@@ -128,7 +121,7 @@ class AuthService:
 
     async def _complete_login(self, identity: AuthIdentity) -> User:
         """登录校验通过后：加载用户、检查状态、更新审计字段。"""
-        user = await self.repo.get_user_by_id(identity.user_id)
+        user = await self.auth_repo.get_user_by_id(identity.user_id)
         if user is None:
             logger.warning(
                 "login_failed", identity_id=str(identity.id), reason="user_missing"
@@ -142,9 +135,9 @@ class AuthService:
 
         now = datetime.now(UTC)
         identity.last_used_at = now
-        await self.repo.update_identity(identity)
+        await self.auth_repo.update_identity(identity)
         user.last_login_at = now
-        await self.repo.update_user(user)
+        await self.auth_repo.update_user(user)
 
         logger.info(
             "login_success", user_id=str(user.id), provider=identity.provider.value
@@ -153,7 +146,7 @@ class AuthService:
 
     async def login_with_password(self, *, account: str, password: str) -> User:
         logger.info("login_attempt", provider="password", identifier=account)
-        identity = await self.repo.get_identity(AuthProvider.PASSWORD, account)
+        identity = await self.auth_repo.get_identity(AuthProvider.PASSWORD, account)
 
         # 账号不存在时也做一次哈希比对，避免响应时间差被用来枚举账号。
         if identity is None or not identity.secret_hash:
@@ -174,7 +167,7 @@ class AuthService:
     # ---------------------------------------------------------------- 查询
 
     async def _load_user(self, user_id: UUID) -> User:
-        user = await self.repo.get_user_by_id(user_id)
+        user = await self.auth_repo.get_user_by_id(user_id)
         if user is None:
             raise UserNotFound()
         return user
@@ -208,7 +201,7 @@ class AuthService:
             raise AuthenticationError() from exc
 
     async def get_user_identities(self, user_id: UUID) -> list[AuthIdentity]:
-        return await self.repo.get_identities_by_user_id(user_id)
+        return await self.auth_repo.get_identities_by_user_id(user_id)
 
     # ---------------------------------------------------------------- 更新
 
@@ -229,7 +222,7 @@ class AuthService:
             user.avatar_url = avatar_url
 
         logger.info("update_user_profile_success", user_id=str(user.id))
-        return await self.repo.update_user(user)
+        return await self.auth_repo.update_user(user)
 
     # ---------------------------------------------------------------- 绑定 / 解绑
 
@@ -248,16 +241,16 @@ class AuthService:
         - 该 (provider, identifier) 全局唯一（被别的账号占用则拒绝）
         - 同一用户同一 provider 只能有一条
         """
-        if await self.repo.get_identities_by_provider(provider, identifier):
+        if await self.auth_repo.get_identities_by_provider(provider, identifier):
             logger.warning("bind_identity_failed", reason="identifier_taken")
             raise IdentifierAlreadyBound()
 
-        identities = await self.repo.get_identities_by_user_id(user.id)
+        identities = await self.auth_repo.get_identities_by_user_id(user.id)
         if self._find_identity(identities, provider) is not None:
             logger.warning("bind_identity_failed", reason="provider_bound")
             raise ProviderAlreadyBound()
 
-        return await self.repo.add_identity(
+        return await self.auth_repo.add_identity(
             user_id=user.id,
             provider=provider,
             identifier=identifier,
@@ -269,7 +262,7 @@ class AuthService:
         self, *, user: User, provider: AuthProvider, current_password: str
     ) -> None:
         """解绑一条登录方式；需重新输入密码。"""
-        identities = await self.repo.get_identities_by_user_id(user.id)
+        identities = await self.auth_repo.get_identities_by_user_id(user.id)
 
         target = self._find_identity(identities, provider)
         if target is None:
@@ -295,20 +288,35 @@ class AuthService:
         if not still_usable:
             raise LastIdentityRequired()
 
-        await self.repo.delete_identity(target)
+        await self.auth_repo.delete_identity(target)
 
     # ---------------------------------------------------------------- Token
 
     async def refresh_session(self, token: str) -> AuthSession:
-        """校验 refresh token，签发新的一对 token。"""
+        """校验 refresh token 并轮换出新的一对。
+
+        对外统一用 ``RefreshTokenInvalid``（401）表示"要重新登录"，不区分原因；
+        具体原因（签名错 / 库里没有 / 过期 / 已撤销 / 用户不可用）只写日志。
+        重放是唯一例外：``RefreshTokenReused`` 另给一个码，便于前端/告警区分。
+        """
         try:
             payload = decode_token(token, "refresh")
         except InvalidTokenError as exc:
             logger.warning("refresh_failed", reason="invalid_token")
-            raise AuthenticationError() from exc
+            raise RefreshTokenInvalid() from exc
 
-        user = await self.user_from_token_payload(payload)
-        return self.issue_session(user)
+        try:
+            user = await self.user_from_token_payload(payload)
+        except AuthenticationError as exc:  # 含 UserDisabled、用户已被删
+            logger.warning("refresh_failed", reason="user_unavailable")
+            raise RefreshTokenInvalid() from exc
+
+        tokens = await self.token_service.rotate(token, user.id)
+        return AuthSession(
+            access_token=tokens.access_token,
+            refresh_token=tokens.refresh_token,
+            user=user,
+        )
 
     # ---------------------------------------------------------------- 删除
 
@@ -325,6 +333,6 @@ class AuthService:
         identities = await self.get_user_identities(user_id)
         for i in identities:
             i.identifier = f"{i.identifier}_deleted_{i.id}"
-            await self.repo.update_identity(i)
-        await self.repo.update_user(user)
+            await self.auth_repo.update_identity(i)
+        await self.auth_repo.update_user(user)
         logger.info("delete_user_success", operator=operator.id, deleted=user_id)

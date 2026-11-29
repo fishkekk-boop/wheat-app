@@ -21,7 +21,7 @@ from wheat_app.features.auth.schemas import (
     TokenPair,
     UnbindIdentityRequest,
 )
-from wheat_app.features.auth.service import AuthService, AuthSession
+from wheat_app.features.auth.service_auth import AuthService, AuthSession
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -42,7 +42,7 @@ async def register_with_password(
     user = await service.register_with_password(
         account=body.account, password=body.password, nickname=body.nickname
     )
-    return service.issue_session(user)
+    return await service.issue_session(user)
 
 
 @router.post(
@@ -55,8 +55,10 @@ async def login_with_password(
     body: PasswordLoginRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> AuthSession:
-    user = await service.login_with_password(account=body.account, password=body.password)
-    return service.issue_session(user)
+    user = await service.login_with_password(
+        account=body.account, password=body.password
+    )
+    return await service.issue_session(user)
 
 
 @router.post(
@@ -72,7 +74,7 @@ async def login_form(
     user = await service.login_with_password(
         account=form.username, password=form.password
     )
-    return service.issue_session(user)
+    return await service.issue_session(user)
 
 
 @router.post(

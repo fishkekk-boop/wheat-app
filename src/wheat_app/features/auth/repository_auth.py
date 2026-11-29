@@ -1,4 +1,4 @@
-# src/wheat_app/features/auth/repository.py
+# src/wheat_app/features/auth/repository_auth.py
 """Auth 存储端口（Protocol）。
 
 service 依赖这个协议，而不是具体实现；换数据库/测试替身时 service 不改。

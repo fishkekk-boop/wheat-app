@@ -70,3 +70,21 @@ class LastIdentityRequired(DomainError):
 
     error_code = "LAST_IDENTITY_REQUIRED"
     default_message = "至少保留一种登录方式"
+
+
+class RefreshTokenInvalid(AuthenticationError):
+    """刷新令牌不可用：签名/类型错误、库里没有、已过期、家族已撤销（401）。
+
+    刷新端点对外只用这一个错误码——前端看到它就跳登录，不需要区分原因；
+    具体原因写日志。
+    """
+
+    error_code = "REFRESH_TOKEN_INVALID"
+    default_message = "刷新令牌无效，请重新登录"
+
+
+class RefreshTokenReused(AuthenticationError):
+    """同一枚刷新令牌被用了第二次（并发请求或重放）：整族已撤销（401）。"""
+
+    error_code = "REFRESH_TOKEN_REUSED"
+    default_message = "刷新令牌已被使用，请重新登录"

@@ -1,4 +1,4 @@
-# src/wheat_app/features/auth/repository_sql.py
+# src/wheat_app/features/auth/repository_auth_sql.py
 """SQLAlchemy 版仓库（适配器）。
 
 事务约定
@@ -132,7 +132,9 @@ class SQLAlchemyAuthRepository:
     async def update_user(self, user: User) -> User:
         """整行覆盖用户。"""
         try:
-            user_orm = await self.session.get(UserORM, user.id, with_for_update=True)
+            user_orm = await self.session.get(
+                UserORM, user.id, with_for_update=True, populate_existing=True
+            )
             if user_orm is None:
                 raise EntityNotFound("User", user.id)
 
@@ -165,7 +167,12 @@ class SQLAlchemyAuthRepository:
     async def update_identity(self, identity: AuthIdentity) -> AuthIdentity:
         """整行覆盖登录身份。"""
         try:
-            identity_orm = await self.session.get(AuthIdentityORM, identity.id)
+            identity_orm = await self.session.get(
+                AuthIdentityORM,
+                identity.id,
+                with_for_update=True,
+                populate_existing=True,
+            )
             if identity_orm is None:
                 raise EntityNotFound("AuthIdentity", identity.id)
 
