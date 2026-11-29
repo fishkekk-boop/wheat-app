@@ -35,10 +35,11 @@ tests/                 # conftest + 按主题拆分的测试文件
 
 ## 编码约定（改代码必须遵守）
 
-- **分层**：`router` 只做参数绑定 + `response_model`；`service` 管业务规则与编排；`repository` 只管持久化。`service` **不得** import `schemas` 或 `sqlalchemy`。
-- **事务**：会话生命周期 = 请求（`core/dependencies.get_db` 统一 commit/rollback）。repository 只 `add`/`flush`，**不 commit**；捕获 `IntegrityError` 后 rollback 再翻译成业务异常。
+- **分层**：`router` 只做参数绑定 + `response_model`；`service_*` 管业务规则与编排；`repository_*` 只管持久化。`service` **不得** import `schemas` 或 `sqlalchemy`，跨 service 只传 `user_id` 或不可变值对象。
+- **事务**：会话生命周期 = 请求（`core/dependencies.get_db` 统一 commit/rollback）。repository 只 `add`/`flush`，**不 commit**；捕获 `IntegrityError` 后 rollback 再翻译成业务异常，其余 `SQLAlchemyError` 一律 `raise InfrastructureError() from exc`。
 - **异常**：`core/exceptions.py` 放不含业务名词的语义骨架（4xx/5xx）；`features/auth/exceptions.py` 放业务异常，只继承 core 语义基类。新增异常前先问自己：前端会分支？状态码不同？日志要区分？都是否 → 复用。
-- **枚举**：列上存 `StrEnum.value`（小写），统一用 `auth_orm.ENUM_KW`。
+- **枚举**：列上存 `StrEnum.value`（小写），建列统一用 `auth_orm.enum_column(UserStatus, name="user_status")`；
+  约束/索引的真名统一从 `auth_orm.CONSTRAINT_*` 常量取，不要在业务代码里写字符串。
 - **命名**：约束/索引由 `core/database.py` 的 `NAMING_CONVENTION` 生成（`uq_*`、`ix_*`、`*_fkey`）。
 - **安全**：密码只存 argon2 哈希；登录失败统一 `InvalidCredentials`（防枚举）；敏感操作（解绑登录方式）需重新输入密码；公开资料响应不得含 email/phone。
 

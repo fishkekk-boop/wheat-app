@@ -1,4 +1,3 @@
-# tests/test_auth_delete_user.py
 """删除用户（软删除）的测试。
 
 规则：只有 ADMIN 能删；删的是 `status=DELETED`（不是物理删除），

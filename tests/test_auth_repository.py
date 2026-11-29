@@ -1,4 +1,3 @@
-# tests/test_auth_repository.py
 """仓库层契约测试（打真实 Postgres 测试库）。
 
 与之前内存版的关键差别：**事务是真的**。
@@ -12,7 +11,7 @@ import pytest
 
 from wheat_app.core.exceptions import ConflictError, EntityNotFound
 from wheat_app.features.auth.models import AuthProvider
-from wheat_app.features.auth.repository_sql import SQLAlchemyAuthRepository
+from wheat_app.features.auth.repository_auth_sql import SQLAlchemyAuthRepository
 
 
 # ---------------------------------------------------------------- 用例 1

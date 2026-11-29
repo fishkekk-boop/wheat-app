@@ -1,4 +1,3 @@
-# src/wheat_app/core/exceptions.py
 """全局异常体系。
 
 设计原则
@@ -10,7 +9,7 @@
    - ``InfrastructureError``：技术故障（DB 挂了、磁盘满）→ 5xx，**必须打堆栈**。
 3. **越靠近数据层，越要转成"自己层的语义"**：repository 把
    ``IntegrityError`` 转成 ``ConflictError``，service 再把 ``ConflictError``
-   转成 ``IdentityAlreadyTaken``；API 层只认识业务异常，不认识 SQL 异常。
+   转成 ``IdentifierAlreadyRegistered``；API 层只认识业务异常，不认识 SQL 异常。
 
 新增异常时的三条自检
 --------------------
@@ -83,8 +82,8 @@ class AuthenticationError(DomainError):
     **何时用**：请求已带凭证，但凭证不能证明"你是谁"。
     **与 ``InvalidCredentials`` 的区别**：那个是"登录时给错密码"，
     这个是"已登录但凭证失效"，前端处理不同（前者留在登录页，后者跳登录页）。
-    **由谁抛**：``get_current_user``（依赖层）、``AuthService.refresh_token``、
-    ``user_from_token_payload``。
+    **由谁抛**：``get_current_user``（依赖层）、``AuthService.refresh_session``、
+    ``AuthService.user_from_token_payload``。
     """
 
     error_code = "AUTHENTICATION_FAILED"
@@ -123,10 +122,9 @@ class Forbidden(DomainError):
 class ConflictError(AlreadyExists):
     """唯一约束冲突（409）——**数据层专用**。
 
-    **何时用**：repository 写入前发现唯一键已存在（内存版手查，DB 版由 UNIQUE 约束
-    + ``IntegrityError`` 触发）。
+    **何时用**：仓储层写入撞唯一键时翻译 ``IntegrityError``（约束名 → 业务含义）。
     **由谁抛**：repository。
-    **谁来接**：service 应把它转成业务语义（如 ``IdentityAlreadyTaken``），
+    **谁来接**：service 应把它转成业务语义（如 ``IdentifierAlreadyRegistered``），
     避免上层看到 ``entity/identifier`` 这种存储细节。
     """
 
@@ -156,7 +154,8 @@ class InfrastructureError(AppError):
     """技术故障基类（5xx）。
 
     **何时用**：数据库连接失败、磁盘满、第三方 API 不可用——**不是用户的错**。
-    **由谁抛**：repository / 外部客户端适配层。
+    **由谁抛**：repository / 外部客户端适配层。约定是捕获 ``SQLAlchemyError``
+    （``IntegrityError`` 已单独翻译成 4xx）后 ``raise InfrastructureError() from exc``。
     **处理约定**：``exception_handlers`` 会 ``logger.exception`` 打完整堆栈，
     但响应体只给通用文案，绝不外泄 SQL/连接串。
     """

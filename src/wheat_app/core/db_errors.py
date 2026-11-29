@@ -1,4 +1,3 @@
-# src/wheat_app/core/db_errors.py
 """从 SQLAlchemy 数据库异常中提取诊断信息。
 
 仅支持 asyncpg（项目当前唯一的 Postgres 驱动）。若将来切换到

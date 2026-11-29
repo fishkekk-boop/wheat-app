@@ -1,4 +1,3 @@
-# src/wheat_app/features/auth/schemas.py
 """Auth 的 HTTP 请求/响应模型（传输层契约）。"""
 
 from datetime import datetime
@@ -16,7 +15,6 @@ Account = Annotated[
     StrippedStr, Field(min_length=3, max_length=20, pattern=r"^[a-zA-Z0-9_]+$")
 ]
 
-# 昵称。
 Nickname = Annotated[StrippedStr, Field(min_length=1, max_length=30)]
 
 
@@ -73,14 +71,22 @@ class PrivateUserOut(PublicUserOut):
     last_login_at: datetime | None
 
 
-class AuthResponse(ORMModel):
+class LoginResponse(ORMModel):
+    """登录/注册成功：一对令牌 + 本人资料。"""
+
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
     user: PrivateUserOut
 
 
-class TokenPair(ORMModel):
+class RefreshResponse(ORMModel):
+    """刷新成功：只有一对新令牌，不含用户。
+
+    与领域值对象 ``models.TokenPair`` 分开命名——它是 HTTP 契约（多了
+    ``token_type``），领域对象改名时不该牵动接口。
+    """
+
     access_token: str
     refresh_token: str
     token_type: str = "bearer"

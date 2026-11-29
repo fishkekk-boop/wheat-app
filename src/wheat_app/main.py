@@ -1,4 +1,3 @@
-# src/wheat_app/main.py
 """应用工厂与启动入口。"""
 
 from collections.abc import AsyncGenerator
@@ -11,6 +10,7 @@ from fastapi import FastAPI
 from wheat_app.config import Env, Settings, get_settings
 from wheat_app.core.database import create_engine_and_session_factory
 from wheat_app.core.exception_handlers import register_exception_handlers
+from wheat_app.core.health import router as health_router
 from wheat_app.core.logging import setup_logging
 from wheat_app.core.middleware import RequestContextMiddleware
 from wheat_app.features.auth.router import router as auth_router
@@ -44,12 +44,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
+    app.include_router(health_router)
     app.include_router(auth_router)
-
-    @app.get("/", include_in_schema=False)
-    async def health() -> dict[str, str]:
-        """健康检查。"""
-        return {"status": "ok"}
 
     return app
 
