@@ -1,4 +1,3 @@
-# src/wheat_app/features/auth/router.py
 """Auth 的 HTTP 路由（只做参数绑定与响应形状，不含业务逻辑）。"""
 
 from typing import Annotated
@@ -7,21 +6,34 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from fastapi.security import OAuth2PasswordRequestForm
 
-from wheat_app.features.auth.dependencies import get_auth_service, get_current_user
-from wheat_app.features.auth.models import AuthIdentity, AuthProvider, User
+from wheat_app.features.auth.dependencies import (
+    get_admin_service,
+    get_auth_service,
+    get_current_user,
+    get_identity_service,
+)
+from wheat_app.features.auth.models import (
+    AuthIdentity,
+    AuthProvider,
+    AuthSession,
+    TokenPair,
+    User,
+)
 from wheat_app.features.auth.schemas import (
-    AuthResponse,
     IdentityOut,
+    LoginResponse,
     PasswordLoginRequest,
     PasswordRegisterRequest,
     PrivateUserOut,
     ProfileUpdateRequest,
     PublicUserOut,
     RefreshRequest,
-    TokenPair,
+    RefreshResponse,
     UnbindIdentityRequest,
 )
-from wheat_app.features.auth.service_auth import AuthService, AuthSession
+from wheat_app.features.auth.service_admin import AdminService
+from wheat_app.features.auth.service_auth import AuthService
+from wheat_app.features.auth.service_identity import IdentityService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -31,7 +43,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post(
     "/register/password",
-    response_model=AuthResponse,
+    response_model=LoginResponse,
     status_code=201,
     summary="注册（用户名+密码）",
 )
@@ -39,15 +51,14 @@ async def register_with_password(
     body: PasswordRegisterRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> AuthSession:
-    user = await service.register_with_password(
+    return await service.register_with_password(
         account=body.account, password=body.password, nickname=body.nickname
     )
-    return await service.issue_session(user)
 
 
 @router.post(
     "/login/password",
-    response_model=AuthResponse,
+    response_model=LoginResponse,
     status_code=200,
     summary="登录（用户名+密码）",
 )
@@ -55,15 +66,14 @@ async def login_with_password(
     body: PasswordLoginRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> AuthSession:
-    user = await service.login_with_password(
+    return await service.login_with_password(
         account=body.account, password=body.password
     )
-    return await service.issue_session(user)
 
 
 @router.post(
     "/login/password/form",
-    response_model=AuthResponse,
+    response_model=LoginResponse,
     include_in_schema=False,
 )
 async def login_form(
@@ -71,22 +81,21 @@ async def login_form(
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> AuthSession:
     """供 Swagger「Authorize」按钮使用的 OAuth2 form 登录。"""
-    user = await service.login_with_password(
+    return await service.login_with_password(
         account=form.username, password=form.password
     )
-    return await service.issue_session(user)
 
 
 @router.post(
     "/token/refresh",
-    response_model=TokenPair,
+    response_model=RefreshResponse,
     status_code=200,
     summary="刷新 Access + Refresh Token",
 )
 async def refresh_tokens(
     body: RefreshRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
-) -> AuthSession:
+) -> TokenPair:
     return await service.refresh_session(body.refresh_token)
 
 
@@ -111,7 +120,7 @@ async def get_me(current_user: Annotated[User, Depends(get_current_user)]) -> Us
 )
 async def list_my_identities(
     current_user: Annotated[User, Depends(get_current_user)],
-    service: Annotated[AuthService, Depends(get_auth_service)],
+    service: Annotated[IdentityService, Depends(get_identity_service)],
 ) -> list[AuthIdentity]:
     return await service.get_user_identities(current_user.id)
 
@@ -144,7 +153,7 @@ async def unbind_my_identity(
     provider: AuthProvider,
     body: UnbindIdentityRequest,
     current_user: Annotated[User, Depends(get_current_user)],
-    service: Annotated[AuthService, Depends(get_auth_service)],
+    service: Annotated[IdentityService, Depends(get_identity_service)],
 ) -> None:
     await service.unbind_identifier(
         user=current_user, provider=provider, current_password=body.current_password
@@ -175,6 +184,6 @@ async def get_user_info(
 async def delete_user(
     user_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
-    service: Annotated[AuthService, Depends(get_auth_service)],
+    service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> None:
     await service.delete_user(user_id, current_user)

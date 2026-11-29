@@ -1,4 +1,3 @@
-# src/wheat_app/core/middleware.py
 """请求级中间件。"""
 
 import time
@@ -34,6 +33,18 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         start = time.perf_counter()
         try:
             response = await call_next(request)
+        except Exception:
+            # 异常会继续往外走到 ServerErrorMiddleware 的兜底 handler（unhandled_exception）。
+            # 这里**不能**清理 contextvars：清掉之后那条日志就没有 request_id 了，
+            # 同一次 500 会变成两条无法关联的记录。请求自己的 anyio task 结束后
+            # 上下文随之销毁，不会泄漏到下一个请求。
+            logger.exception(
+                "request_failed",
+                status_code=500,
+                duration_ms=round((time.perf_counter() - start) * 1000, 2),
+            )
+            raise
+        else:
             duration_ms = round((time.perf_counter() - start) * 1000, 2)
             logger.info(
                 "request_completed",
@@ -41,7 +52,5 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 duration_ms=duration_ms,
             )
             response.headers["X-Request-ID"] = request_id
-            return response
-        finally:
-            # 无论 call_next 是否抛异常，都要清理，否则下一个请求会继承错误的上下文。
             structlog.contextvars.clear_contextvars()
+            return response

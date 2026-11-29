@@ -25,21 +25,30 @@ src/wheat_app/
 │   ├── exception_handlers.py  # 全局异常 → {error_code, message}
 │   ├── security.py       # 密码哈希 / JWT 读取
 │   ├── logging.py        # structlog 配置
-│   ├── middleware.py     # request_id 中间件
+│   ├── middleware.py     # request_id 中间件 + 入口/出口日志
+│   ├── health.py         # GET / 健康检查
 │   └── db_errors.py      # 从 IntegrityError 提取约束名
 ├── features/auth/        # 业务域（垂直切片）
-│   ├── router.py         # HTTP 层：参数绑定 + response_model
-│   ├── service.py        # 用例编排：业务规则
-│   ├── repository.py     # 存储端口（Protocol）
-│   ├── repository_sql.py # SQLAlchemy 实现（适配器）
-│   ├── models.py         # 领域模型（纯 Pydantic）
-│   ├── auth_orm.py       # SQLAlchemy 表结构
-│   ├── schemas.py        # HTTP 请求/响应模型
-│   ├── dependencies.py   # get_auth_repo / get_auth_service / get_current_user
-│   ├── exceptions.py     # auth 领域异常
-│   └── tokens.py         # JWT 签发/校验
+│   ├── router.py                # HTTP 层：参数绑定 + response_model
+│   ├── service_auth.py          # 注册/登录/改资料/刷新（编排层）
+│   ├── service_identity.py      # 登录方式的绑定与解绑
+│   ├── service_admin.py         # 管理员软删用户
+│   ├── service_token.py         # token 签发与轮换机制
+│   ├── repository_auth.py       # 用户/身份存储端口（Protocol）
+│   ├── repository_auth_sql.py   # 上面的 SQLAlchemy 实现
+│   ├── repository_refresh.py    # refresh token 存储端口
+│   ├── repository_refresh_sql.py
+│   ├── security_events.py       # 安全事件端口（重放时撤销整族）
+│   ├── security_events_sql.py   # 独立事务实现
+│   ├── models.py                # 领域模型（纯 Pydantic）+ TokenPair/AuthSession
+│   ├── auth_orm.py              # SQLAlchemy 表结构 + 约束名常量
+│   ├── schemas.py               # HTTP 请求/响应模型
+│   ├── dependencies.py          # get_*_repo / get_*_service / get_current_user
+│   ├── exceptions.py            # auth 领域异常
+│   └── tokens.py                # JWT 签发/校验 + TokenType
 └── shared/               # 跨 feature 复用
-    ├── constraints.py    # 字段格式约束（StrippedStr / PhoneNumber / UuidPk）
+    ├── constraints.py    # 字段格式约束（StrippedStr / PhoneNumber）
+    ├── pii.py            # 日志用的账号脱敏（mask_identifier）
     └── schema.py         # ORMModel（from_attributes）
 ```
 

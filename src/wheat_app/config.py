@@ -1,5 +1,4 @@
-# src/wheat_app/config.py
-"""全局配置"""
+"""全局配置：从环境变量与 ``.env.<APP_ENV>`` 读取，进程内缓存一份。"""
 
 import os
 from enum import StrEnum
@@ -19,7 +18,6 @@ _ENV_FILE = f".env.{os.getenv('APP_ENV', 'dev')}"
 
 
 class Settings(BaseSettings):
-    # 定义配置字段，带类型注解，可给默认值
     app_name: str = "Wheat-APP"
     database_url: str = "sqlite:///./wheat.db"
     secret_key: SecretStr
@@ -32,7 +30,6 @@ class Settings(BaseSettings):
     algorithm: str
     refresh_token_expire_days: int = 7
 
-    # 配置如何从环境中读取
     model_config = SettingsConfigDict(
         env_file=(".env", _ENV_FILE),
         env_file_encoding="utf-8",
@@ -41,11 +38,11 @@ class Settings(BaseSettings):
 
     @field_validator("env", mode="before")
     @classmethod
-    def _normalize_env(cls, v: object) -> object:
+    def _normalize_env(cls, value: object) -> object:
         """允许 APP_ENV / ENV 以任意大小写传入，统一转小写再校验枚举。"""
-        if isinstance(v, str):
-            return v.lower()
-        return v
+        if isinstance(value, str):
+            return value.lower()
+        return value
 
     @model_validator(mode="after")
     def _check_prod(self) -> "Settings":

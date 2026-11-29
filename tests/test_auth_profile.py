@@ -1,4 +1,3 @@
-# tests/test_auth_profile.py
 """用户资料 / Token 刷新 的集成测试。
 
 守三条线：

@@ -1,4 +1,3 @@
-# src/wheat_app/core/security.py
 """密码哈希与 JWT 令牌头的读取入口。"""
 
 import asyncio

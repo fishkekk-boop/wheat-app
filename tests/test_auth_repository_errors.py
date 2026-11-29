@@ -1,4 +1,3 @@
-# tests/test_auth_repository_errors.py
 """仓库层错误路径的契约测试（约束翻译、幂等删除、查询未命中）。
 
 这些分支在正常业务里很少走到，但一旦走错就会把 409/404 变成 500，
@@ -155,13 +154,13 @@ async def test_delete_identity_twice_is_idempotent(factory):
         await repo.delete_identity(ghost)  # 不应抛异常
 
 
-async def test_get_identities_by_provider(factory):
+async def test_get_identity(factory):
     async with factory() as session:
         repo = SQLAlchemyAuthRepository(session)
         await _create_user(repo, "alice")
 
-        found = await repo.get_identities_by_provider(AuthProvider.PASSWORD, "alice")
-        missing = await repo.get_identities_by_provider(AuthProvider.EMAIL, "alice")
+        found = await repo.get_identity(AuthProvider.PASSWORD, "alice")
+        missing = await repo.get_identity(AuthProvider.EMAIL, "alice")
 
         assert found is not None and found.identifier == "alice"
         assert missing is None

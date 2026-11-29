@@ -1,4 +1,3 @@
-# tests/test_auth_refresh.py
 """refresh token 轮换的测试：正常轮换 / 重放 / 并发 / 过期 / 已撤销。
 
 为什么分两层：
@@ -14,7 +13,7 @@ from sqlalchemy import text
 
 from wheat_app.core.security import hash_password
 from wheat_app.features.auth.exceptions import RefreshTokenReused
-from wheat_app.features.auth.models import AuthProvider, Tokens
+from wheat_app.features.auth.models import AuthProvider, TokenPair
 from wheat_app.features.auth.repository_auth_sql import SQLAlchemyAuthRepository
 from wheat_app.features.auth.repository_refresh_sql import (
     SQLAlchemyRefreshTokenRepository,
@@ -129,7 +128,7 @@ async def test_concurrent_rotate_has_single_winner(factory):
             return rotated
 
     results = await asyncio.gather(attempt(), attempt())
-    winners = [r for r in results if isinstance(r, Tokens)]
+    winners = [r for r in results if isinstance(r, TokenPair)]
     losers = [r for r in results if r == "reused"]
 
     assert len(winners) == 1, results

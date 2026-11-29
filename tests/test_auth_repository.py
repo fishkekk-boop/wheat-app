@@ -1,4 +1,3 @@
-# tests/test_auth_repository.py
 """仓库层契约测试（打真实 Postgres 测试库）。
 
 与之前内存版的关键差别：**事务是真的**。

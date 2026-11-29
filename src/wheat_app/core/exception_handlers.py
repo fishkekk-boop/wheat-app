@@ -31,6 +31,9 @@ _HTTP_STATUS_TO_CODE = {
     429: "RATE_LIMITED",
 }
 
+# 需要留痕的 4xx：认证失败与越权是安全信号，其余 4xx 是普通用户输入错误。
+_SECURITY_RELEVANT_STATUS = frozenset({401, 403})
+
 
 def register_exception_handlers(app: FastAPI) -> None:
     """在 app 上注册全局异常处理器。必须在 app 创建之后调用。"""
@@ -52,6 +55,14 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
+        # 4xx 是"用户做错了"，不打堆栈；但 401/403 的分布是安全信号（撞库、越权探测），
+        # 记一条 warning 便于告警；429/400 这类高频噪音不记。
+        if exc.http_status in _SECURITY_RELEVANT_STATUS:
+            logger.warning(
+                "request_denied",
+                status_code=exc.http_status,
+                error_code=exc.error_code,
+            )
         return JSONResponse(status_code=exc.http_status, content=exc.to_dict())
 
     @app.exception_handler(InfrastructureError)
@@ -79,7 +90,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
-        request: Request,
+        _request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
         # 只返回"哪个字段、什么错误"，不回显原始输入（防密码泄露）

@@ -38,6 +38,12 @@ dev = [
     "rich>=15.0.0",
 ]
 
+[tool.coverage.run]
+# SQLAlchemy 的 async 驱动在内部用 greenlet 切换（greenlet_spawn），
+# 默认只按线程追踪的 coverage 会丢掉"await 之后"的行，
+# 表现为 service 层覆盖率莫名偏低（实测 service_admin 67% → 100%）。
+concurrency = ["greenlet", "thread"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"      # 这样写测试不用每个都加 @pytest.mark.asyncio
 pythonpath = ["src"]
@@ -48,3 +54,12 @@ asyncio_default_fixture_loop_scope = "function"
 # - env.py / script.py.mako 是模板代码（.mako 不是合法 Python，ruff 解析会报错）
 # - versions/*.py 是 autogenerate 产物，重排 import 会制造无意义 diff
 extend-exclude = ["migrations"]
+
+[tool.ruff.lint]
+# 开门见山说明"查什么"：默认只跑 E4/E7/E9/F，import 排序（I）与常见 bug（B）
+# 都不会被检查 —— 这正是"import 夹在 logger 之后还能过 CI"的原因。
+select = ["E", "F", "I", "UP", "B", "SIM"]
+# E501 交给 formatter：代码行宽它管；中文注释按字符数算长度没有意义，
+# 强判只会逼人把一句中文拆成两行。
+ignore = ["E501"]
+# 不选 RUF：RUF001/002/003 会把中文全角标点判成"有歧义的字符"。

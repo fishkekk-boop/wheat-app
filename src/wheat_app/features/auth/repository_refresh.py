@@ -1,3 +1,9 @@
+"""刷新令牌的存储端口（Protocol）。
+
+实现见 ``repository_refresh_sql.py``；并发语义（``consume`` 为什么必须是单条
+UPDATE、输家为什么不会加行锁）在实现文件的模块 docstring 里。
+"""
+
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID

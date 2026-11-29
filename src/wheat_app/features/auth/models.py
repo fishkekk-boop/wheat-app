@@ -1,5 +1,4 @@
-# src/wheat_app/features/auth/models.py
-"""Auth 领域模型（纯 Pydantic，不依赖数据库/传输层）。"""
+"""Auth 领域模型（纯 Pydantic / dataclass，不依赖数据库/传输层）。"""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -27,18 +26,11 @@ class UserStatus(StrEnum):
 
 
 class UserRole(StrEnum):
-    """用户角色，数值越大权限越高。"""
+    """用户角色（权限判定直接比较枚举成员，不引入等级数值）。"""
 
     USER = "user"
     PREMIUM = "premium"
     ADMIN = "admin"
-
-    @property
-    def level(self) -> int:
-        return _ROLE_LEVELS[self.value]
-
-
-_ROLE_LEVELS = {"user": 1, "premium": 2, "admin": 99}
 
 
 class AuthProvider(StrEnum):
@@ -47,6 +39,15 @@ class AuthProvider(StrEnum):
     PASSWORD = "password"
     EMAIL = "email"
     PHONE = "phone"
+
+
+class RevokedReason(StrEnum):
+    """令牌被撤销的原因。"""
+
+    LOGOUT = "logout"
+    REUSE_DETECTED = "reuse_detected"
+    ADMIN_REVOKED = "admin_revoked"
+    PASSWORD_CHANGED = "password_changed"
 
 
 class User(BaseModel):
@@ -83,30 +84,17 @@ class AuthIdentity(BaseModel):
         return self
 
 
-@dataclass(frozen=True)
-class Tokens:
-    access_token: str
-    refresh_token: str
-
-
-@dataclass(frozen=True)
-class AuthSession(Tokens):
-    """一次认证会话的领域结果：谁 + 一对新 token。"""
-
-    user: User
-
-
-class RevokedReason(StrEnum):
-    """令牌被撤销的原因。"""
-
-    LOGOUT = "logout"
-    REUSE_DETECTED = "reuse_detected"
-    ADMIN_REVOKED = "admin_revoked"
-    PASSWORD_CHANGED = "password_changed"
-
-
 class RefreshToken(BaseModel):
-    """刷新令牌的领域模型"""
+    """一枚刷新令牌（库里只存哈希，原文只出现在响应体里）。
+
+    字段语义：
+    - ``family_id``：令牌家族。一次登录产生一个家族，之后每次轮换都留在同一家族。
+    - ``generation``：家族内的第几代，首个令牌为 0，每次成功轮换 +1。
+    - ``consumed_at``：被用于轮换的时间。**NULL 表示仍可用**；非 NULL 说明它
+      已经被换成下一代，任何再次使用都是重放。置位必须走原子的 ``consume``。
+    - ``revoked_at`` / ``revoked_reason``：家族级撤销。非 NULL 时整族立即失效
+      （登出、重放检测、管理员操作、改密码）。
+    """
 
     id: UUID
     user_id: UUID
@@ -118,3 +106,18 @@ class RefreshToken(BaseModel):
     revoked_reason: RevokedReason | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
+
+
+@dataclass(frozen=True)
+class TokenPair:
+    """一对新签发的令牌（领域值对象，不含用户）。"""
+
+    access_token: str
+    refresh_token: str
+
+
+@dataclass(frozen=True)
+class AuthSession(TokenPair):
+    """一次认证会话的领域结果：谁 + 一对新 token。"""
+
+    user: User

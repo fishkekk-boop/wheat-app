@@ -1,8 +1,15 @@
-# src/wheat_app/core/logging.py
+"""structlog 全局配置。
+
+开发/测试用彩色控制台输出，生产用 JSON（便于日志系统解析）。
+``setup_logging()`` 由 ``create_app`` 在进程启动时调用一次；它内部用
+``force=True`` 重置 root handler，重复调用会丢掉其它库配置的 handler。
+"""
+
 import logging
 import sys
 
 import structlog
+from structlog.typing import Processor
 
 from wheat_app.config import Env, get_settings
 
@@ -20,20 +27,21 @@ def setup_logging() -> None:
     )
 
     # structlog 的 processor 管道：从原始 event 到最终输出，依次经过这些处理器
-    shared_processors: list = [
-        structlog.contextvars.merge_contextvars,  # 合并中间件 bind 的 request_id 等
-        structlog.stdlib.add_logger_name,  # 记录 logger 名字
-        structlog.stdlib.add_log_level,  # 记录 level
+    shared_processors: list[Processor] = [
+        # 把中间件 bind 的 request_id / method / path 注入每条日志。
+        structlog.contextvars.merge_contextvars,
+        structlog.stdlib.add_logger_name,
+        structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,  # 异常信息格式化
+        structlog.processors.format_exc_info,
         structlog.processors.UnicodeDecoder(),
     ]
 
     if is_dev:
         renderer = structlog.dev.ConsoleRenderer(colors=True)
     else:
-        renderer = structlog.processors.JSONRenderer()  # 生产：JSON 输出
+        renderer = structlog.processors.JSONRenderer()
 
     structlog.configure(
         processors=[*shared_processors, renderer],

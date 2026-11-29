@@ -13,8 +13,12 @@ from wheat_app.core.exceptions import (
 from wheat_app.features.auth.models import AuthProvider
 
 
-class IdentityAlreadyTaken(AlreadyExists):
-    """注册时登录标识（用户名/邮箱/手机号）已被占用（409）。"""
+class IdentifierAlreadyRegistered(AlreadyExists):
+    """注册时登录标识（用户名/邮箱/手机号）已被占用（409）。
+
+    ``error_code`` 沿用 ``IDENTITY_TAKEN``：它是前端已有契约，改名只为让类名
+    说明"是某个标识被注册了"，而不是"身份被拿走"。
+    """
 
     error_code = "IDENTITY_TAKEN"
     default_message = "该身份已被占用"
@@ -63,6 +67,17 @@ class IdentityNotFound(NotFound):
     def __init__(self, provider: AuthProvider) -> None:
         self.provider = provider
         super().__init__(f"未绑定 {provider.value} 登录方式")
+
+
+class InvalidCurrentPassword(DomainError):
+    """解绑登录方式时密码校验失败（400）。
+
+    不能复用 ``InvalidCredentials``：那个是 401，前端会当成"登录态失效"而跳
+    登录页；这里只是本次操作被拒，用户应当留在原地重输密码。
+    """
+
+    error_code = "INVALID_CURRENT_PASSWORD"
+    default_message = "当前密码错误"
 
 
 class LastIdentityRequired(DomainError):

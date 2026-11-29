@@ -1,8 +1,8 @@
-# src/wheat_app/features/auth/auth_orm.py
 """SQLAlchemy 表结构（ORM 映射）。"""
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
@@ -27,9 +27,35 @@ from wheat_app.features.auth.models import (
     UserStatus,
 )
 
-# 枚举列统一用 native_enum=False（VARCHAR + CHECK），并把 StrEnum 的 value 存进去，
-# 这样数据库里是 'active' 而不是 'ACTIVE'，与领域/API 一致。
-ENUM_KW = {"native_enum": False, "values_callable": lambda e: [m.value for m in e]}
+# 约束名集中定义：它们是 schema 的一部分，被仓库用来把 IntegrityError 翻译成
+# 业务异常。改名后这里不会报错，只会让翻译静默走错分支，所以在迁移里改约束名
+# 必须同步改这里。
+CONSTRAINT_IDENTITY_PROVIDER_UNIQUE = "uq_auth_provider_identifier"
+CONSTRAINT_IDENTITY_USER_PROVIDER_UNIQUE = "uq_auth_user_provider"
+CONSTRAINT_IDENTITY_USER_FK = "auth_identities_user_id_fkey"
+CONSTRAINT_REFRESH_USER_FK = "refresh_tokens_user_id_fkey"
+CONSTRAINT_REFRESH_TOKEN_HASH_UNIQUE = "refresh_tokens_token_hash_key"
+# unique=True + index=True 在 Postgres 里生成唯一索引（_idx），显式 UniqueConstraint 才是 _key；
+# 两种都列上，将来改写表定义时不用改仓库。
+CONSTRAINT_USER_EMAIL_UNIQUE = frozenset({"users_email_idx", "users_email_key"})
+CONSTRAINT_USER_PHONE_UNIQUE = frozenset({"users_phone_idx", "users_phone_key"})
+
+
+def enum_column(enum_cls: type[StrEnum], *, name: str) -> SAEnum:
+    """构造枚举列的公共参数。
+
+    ``native_enum=False``：用 VARCHAR + CHECK 而不是 Postgres 原生 enum，
+    以后加枚举值不用 ``ALTER TYPE``。
+    ``values_callable``：SQLAlchemy 默认存枚举的 *name*（``ACTIVE``），
+    加上它才存 *value*（``active``），与领域模型/API 一致；漏传会退化成
+    "库里 ACTIVE、接口返回 active"（W04 踩过这个坑）。
+    """
+    return SAEnum(
+        enum_cls,
+        name=name,
+        native_enum=False,
+        values_callable=lambda members: [member.value for member in members],
+    )
 
 
 class UserORM(Base, TimestampMixin):
@@ -44,11 +70,11 @@ class UserORM(Base, TimestampMixin):
     email: Mapped[str | None] = mapped_column(String(254), unique=True, index=True)
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
     status: Mapped[UserStatus] = mapped_column(
-        SAEnum(UserStatus, name="user_status", **ENUM_KW),
+        enum_column(UserStatus, name="user_status"),
         default=UserStatus.ACTIVE,
     )
     role: Mapped[UserRole] = mapped_column(
-        SAEnum(UserRole, name="user_role", **ENUM_KW),
+        enum_column(UserRole, name="user_role"),
         default=UserRole.USER,
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -88,7 +114,7 @@ class AuthIdentityORM(Base, TimestampMixin):
         index=True,
     )
     provider: Mapped[AuthProvider] = mapped_column(
-        SAEnum(AuthProvider, name="identity_provider", **ENUM_KW)
+        enum_column(AuthProvider, name="identity_provider")
     )
     identifier: Mapped[str] = mapped_column(String(255))
     secret_hash: Mapped[str | None] = mapped_column(String(255))
@@ -98,10 +124,12 @@ class AuthIdentityORM(Base, TimestampMixin):
     user: Mapped["UserORM"] = relationship(back_populates="identities", lazy="raise")
 
     __table_args__ = (
-        # 全局唯一：同一个 (provider, identifier) 只能属于一个用户。
-        UniqueConstraint("provider", "identifier", name="uq_auth_provider_identifier"),
-        # 每用户每 provider 至多一条：一个用户只能有一个密码/邮箱/手机号身份。
-        UniqueConstraint("user_id", "provider", name="uq_auth_user_provider"),
+        UniqueConstraint(
+            "provider", "identifier", name=CONSTRAINT_IDENTITY_PROVIDER_UNIQUE
+        ),
+        UniqueConstraint(
+            "user_id", "provider", name=CONSTRAINT_IDENTITY_USER_PROVIDER_UNIQUE
+        ),
     )
 
     def to_domain(self) -> AuthIdentity:
@@ -140,14 +168,14 @@ class RefreshTokenORM(Base, TimestampMixin):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
 
     # 轮换代数。家族内第一个令牌为 0，每次成功轮换递增。
-    # 用于审计“这是该家族第几次刷新”，也便于调试时理解令牌链。
     generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
 
-    # 被“消费”（即用于轮换）的时间。NULL 表示当前令牌仍有效且可用。
+    # 被"消费"（即用于轮换）的时间。NULL 表示当前令牌仍有效且可用；
+    # 置位必须走仓库的原子 consume，不能先读后写。
     consumed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -159,7 +187,7 @@ class RefreshTokenORM(Base, TimestampMixin):
     )
 
     revoked_reason: Mapped[RevokedReason | None] = mapped_column(
-        SAEnum(RevokedReason, name="revoked_reason", **ENUM_KW),
+        enum_column(RevokedReason, name="revoked_reason"),
         nullable=True,
     )
 

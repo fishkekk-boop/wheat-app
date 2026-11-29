@@ -1,4 +1,3 @@
-# src/wheat_app/core/dependencies.py
 """跨 feature 的全局依赖。"""
 
 from collections.abc import AsyncGenerator

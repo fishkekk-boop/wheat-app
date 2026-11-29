@@ -1,4 +1,3 @@
-# tests/test_auth_login.py
 """登录链路集成测试。
 
 覆盖的是"行为"，不是"代码行"：走真实的 lifespan + 中间件 + 异常处理器 + 路由 + service + 仓库。

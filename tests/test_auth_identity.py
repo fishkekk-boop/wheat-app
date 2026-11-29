@@ -1,4 +1,3 @@
-# tests/test_auth_identity.py
 """登录方式绑定/解绑 + 资料更新的测试。
 
 分两层：
@@ -8,11 +7,12 @@
 
 import pytest
 
-from wheat_app.core.exceptions import EntityNotFound, InvalidCredentials
+from wheat_app.core.exceptions import EntityNotFound
 from wheat_app.core.security import hash_password
 from wheat_app.features.auth.exceptions import (
     IdentifierAlreadyBound,
     IdentityNotFound,
+    InvalidCurrentPassword,
     LastIdentityRequired,
     ProviderAlreadyBound,
 )
@@ -23,6 +23,7 @@ from wheat_app.features.auth.repository_refresh_sql import (
 )
 from wheat_app.features.auth.security_events_sql import PostgresSecurityEventStore
 from wheat_app.features.auth.service_auth import AuthService
+from wheat_app.features.auth.service_identity import IdentityService
 from wheat_app.features.auth.service_token import TokenService
 
 REGISTER_URL = "/auth/register/password"
@@ -47,17 +48,23 @@ def _unbind_url(provider: str) -> str:
     return f"/auth/users/me/identities/{provider}"
 
 
-def _services(session, factory) -> tuple[SQLAlchemyAuthRepository, AuthService]:
-    """测试用的最小组装。
+def _services(session, factory) -> tuple[SQLAlchemyAuthRepository, IdentityService]:
+    """测试用的最小组装：仓库 + 登录方式服务。
 
     两个仓库必须共享同一个 session：refresh 轮换要「消费旧令牌 + 写新令牌」
     落在同一事务里，否则重放检测和原子性都不成立。
     """
     auth_repo = SQLAlchemyAuthRepository(session)
+    return auth_repo, IdentityService(auth_repo)
+
+
+def _auth_service(session, factory) -> AuthService:
+    """需要走「注册/登录/刷新」整链时的组装。"""
+    auth_repo = SQLAlchemyAuthRepository(session)
     token_service = TokenService(
         SQLAlchemyRefreshTokenRepository(session), PostgresSecurityEventStore(factory)
     )
-    return auth_repo, AuthService(auth_repo, token_service)
+    return AuthService(auth_repo, token_service)
 
 
 async def _user_with_password(auth_repo, account="alice"):
@@ -178,7 +185,7 @@ async def test_unbind_unknown_provider_returns_not_found(factory):
 
 
 async def test_unbind_wrong_password_rejected(factory):
-    """解绑是敏感操作：密码错 → InvalidCredentials，且身份还在。"""
+    """解绑是敏感操作：密码错 → InvalidCurrentPassword（400），且身份还在。"""
     async with factory() as session:
         auth_repo, service = _services(session, factory)
         user = await _user_with_password(auth_repo)
@@ -186,7 +193,7 @@ async def test_unbind_wrong_password_rejected(factory):
             user=user, provider=AuthProvider.EMAIL, identifier="alice@example.com"
         )
 
-        with pytest.raises(InvalidCredentials):
+        with pytest.raises(InvalidCurrentPassword):
             await service.unbind_identifier(
                 user=user, provider=AuthProvider.EMAIL, current_password="wrong-pass"
             )
@@ -310,8 +317,8 @@ def test_unbind_identity_wrong_password_returns_401(client, db, account):
         headers=_auth(reg["access_token"]),
     )
 
-    assert r.status_code == 401
-    assert r.json()["error_code"] == "INVALID_CREDENTIALS"
+    assert r.status_code == 400
+    assert r.json()["error_code"] == "INVALID_CURRENT_PASSWORD"
     assert db.count_identities(account["account"]) == 2
 
 
@@ -439,7 +446,7 @@ async def test_unbind_without_password_identity_returns_401_not_500(factory):
             is_verified=True,
         )
 
-        with pytest.raises(InvalidCredentials):
+        with pytest.raises(InvalidCurrentPassword):
             await service.unbind_identifier(
                 user=user,
                 provider=AuthProvider.EMAIL,

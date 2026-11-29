@@ -1,8 +1,7 @@
-# src/wheat_app/features/auth/repository_auth.py
 """Auth 存储端口（Protocol）。
 
 service 依赖这个协议，而不是具体实现；换数据库/测试替身时 service 不改。
-实现见 ``repository_sql.py``。
+实现见 ``repository_auth_sql.py``。
 """
 
 from typing import Protocol
@@ -56,14 +55,6 @@ class AuthRepository(Protocol):
 
     async def get_identities_by_user_id(self, user_id: UUID) -> list[AuthIdentity]:
         """查某个用户的所有登录身份；不存在返回空列表。"""
-        ...
-
-    async def get_identities_by_provider(
-        self,
-        provider: AuthProvider,
-        identifier: str,
-    ) -> AuthIdentity | None:
-        """查 (provider, identifier) 是否已被占用。"""
         ...
 
     # ---------------------------------------------------------------- 更新
