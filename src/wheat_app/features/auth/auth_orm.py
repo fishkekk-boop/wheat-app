@@ -2,7 +2,6 @@
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
@@ -12,11 +11,10 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from wheat_app.core.database import Base, TimestampMixin
+from wheat_app.core.database import Base, TimestampMixin, enum_column
 from wheat_app.features.auth.models import (
     AuthIdentity,
     AuthProvider,
@@ -39,23 +37,6 @@ CONSTRAINT_REFRESH_TOKEN_HASH_UNIQUE = "refresh_tokens_token_hash_key"
 # 两种都列上，将来改写表定义时不用改仓库。
 CONSTRAINT_USER_EMAIL_UNIQUE = frozenset({"users_email_idx", "users_email_key"})
 CONSTRAINT_USER_PHONE_UNIQUE = frozenset({"users_phone_idx", "users_phone_key"})
-
-
-def enum_column(enum_cls: type[StrEnum], *, name: str) -> SAEnum:
-    """构造枚举列的公共参数。
-
-    ``native_enum=False``：用 VARCHAR + CHECK 而不是 Postgres 原生 enum，
-    以后加枚举值不用 ``ALTER TYPE``。
-    ``values_callable``：SQLAlchemy 默认存枚举的 *name*（``ACTIVE``），
-    加上它才存 *value*（``active``），与领域模型/API 一致；漏传会退化成
-    "库里 ACTIVE、接口返回 active"（W04 踩过这个坑）。
-    """
-    return SAEnum(
-        enum_cls,
-        name=name,
-        native_enum=False,
-        values_callable=lambda members: [member.value for member in members],
-    )
 
 
 class UserORM(Base, TimestampMixin):

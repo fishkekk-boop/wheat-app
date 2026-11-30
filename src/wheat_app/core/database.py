@@ -1,8 +1,10 @@
 """数据库基础设施：engine / 会话工厂 / ORM 基类 / 命名约定。"""
 
 from datetime import datetime
+from enum import StrEnum
 
 from sqlalchemy import DateTime, MetaData, func
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -45,6 +47,23 @@ class TimestampMixin:
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
+    )
+
+
+def enum_column(enum_cls: type[StrEnum], *, name: str) -> SAEnum:
+    """构造枚举列的公共参数。
+
+    ``native_enum=False``：用 VARCHAR + CHECK 而不是 Postgres 原生 enum，
+    以后加枚举值不用 ``ALTER TYPE``。
+    ``values_callable``：SQLAlchemy 默认存枚举的 *name*（``ACTIVE``），
+    加上它才存 *value*（``active``），与领域模型/API 一致；漏传会退化成
+    "库里 ACTIVE、接口返回 active"（W04 踩过这个坑）。
+    """
+    return SAEnum(
+        enum_cls,
+        name=name,
+        native_enum=False,
+        values_callable=lambda members: [member.value for member in members],
     )
 
 
