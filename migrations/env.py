@@ -10,6 +10,7 @@ from alembic import context
 from wheat_app.config import get_settings
 from wheat_app.core.database import Base
 import wheat_app.features.auth.auth_orm
+import wheat_app.features.funds.funds_orm
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
