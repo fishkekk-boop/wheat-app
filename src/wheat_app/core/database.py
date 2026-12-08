@@ -63,6 +63,7 @@ def enum_column(enum_cls: type[StrEnum], *, name: str) -> SAEnum:
         enum_cls,
         name=name,
         native_enum=False,
+        create_constraint=True,
         values_callable=lambda members: [member.value for member in members],
     )
 

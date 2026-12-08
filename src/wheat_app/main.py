@@ -14,6 +14,7 @@ from wheat_app.core.health import router as health_router
 from wheat_app.core.logging import setup_logging
 from wheat_app.core.middleware import RequestContextMiddleware
 from wheat_app.features.auth.router import router as auth_router
+from wheat_app.features.funds.router import router as funds_router
 
 logger = structlog.get_logger(__name__)
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health_router)
     app.include_router(auth_router)
+    app.include_router(funds_router)
 
     return app
 

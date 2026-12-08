@@ -36,7 +36,7 @@ class AppError(Exception):
 
     def __init__(self, message: str | None = None) -> None:
         self.message = message
-        super().__init__(self.message)
+        super().__init__(message or self.default_message)
 
     def to_dict(self) -> dict:
         """转成响应体；``message`` 为空时回落到类的默认文案。"""

@@ -48,7 +48,11 @@ logger = structlog.get_logger(__name__)
 class AuthService:
     _DEFAULT_NICKNAME_PREFIX = "麦田用户"
 
-    def __init__(self, auth_repo: AuthRepository, token_service: TokenService) -> None:
+    def __init__(
+        self,
+        auth_repo: AuthRepository,
+        token_service: TokenService,
+    ) -> None:
         self.auth_repo = auth_repo
         self.token_service = token_service
 
@@ -84,13 +88,14 @@ class AuthService:
         is_verified: bool = False,
     ) -> User:
         try:
-            return await self.auth_repo.create_user_with_identity(
+            user = await self.auth_repo.create_user_with_identity(
                 provider=provider,
                 identifier=identifier,
                 nickname=nickname,
                 secret_hash=secret_hash,
                 is_verified=is_verified,
             )
+            return user
         except ConflictError as exc:
             logger.warning(
                 "register_conflict",

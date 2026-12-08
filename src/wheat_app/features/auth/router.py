@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends
 from fastapi.security import OAuth2PasswordRequestForm
 
 from wheat_app.features.auth.dependencies import (
+    CurrentUser,
     get_admin_service,
     get_auth_service,
-    get_current_user,
     get_identity_service,
 )
 from wheat_app.features.auth.models import (
@@ -34,6 +34,8 @@ from wheat_app.features.auth.schemas import (
 from wheat_app.features.auth.service_admin import AdminService
 from wheat_app.features.auth.service_auth import AuthService
 from wheat_app.features.auth.service_identity import IdentityService
+from wheat_app.features.onboarding.dependencies import get_onboarding_service
+from wheat_app.features.onboarding.service_onboarding import OnboardingService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -49,7 +51,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 )
 async def register_with_password(
     body: PasswordRegisterRequest,
-    service: Annotated[AuthService, Depends(get_auth_service)],
+    service: Annotated[OnboardingService, Depends(get_onboarding_service)],
 ) -> AuthSession:
     return await service.register_with_password(
         account=body.account, password=body.password, nickname=body.nickname
@@ -108,7 +110,7 @@ async def refresh_tokens(
     status_code=200,
     summary="查询当前用户",
 )
-async def get_me(current_user: Annotated[User, Depends(get_current_user)]) -> User:
+async def get_me(current_user: CurrentUser) -> User:
     return current_user
 
 
@@ -119,7 +121,7 @@ async def get_me(current_user: Annotated[User, Depends(get_current_user)]) -> Us
     summary="查询当前用户的所有登录方式",
 )
 async def list_my_identities(
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: CurrentUser,
     service: Annotated[IdentityService, Depends(get_identity_service)],
 ) -> list[AuthIdentity]:
     return await service.get_user_identities(current_user.id)
@@ -133,7 +135,7 @@ async def list_my_identities(
 )
 async def update_my_profile(
     body: ProfileUpdateRequest,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: CurrentUser,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
     return await service.update_user_profile(
@@ -152,7 +154,7 @@ async def update_my_profile(
 async def unbind_my_identity(
     provider: AuthProvider,
     body: UnbindIdentityRequest,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: CurrentUser,
     service: Annotated[IdentityService, Depends(get_identity_service)],
 ) -> None:
     await service.unbind_identifier(
@@ -183,7 +185,7 @@ async def get_user_info(
 )
 async def delete_user(
     user_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: CurrentUser,
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> None:
     await service.delete_user(user_id, current_user)

@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+import wheat_app.features.funds.funds_orm  # noqa: F401
 from wheat_app.config import get_settings
 from wheat_app.core.database import Base, create_engine_and_session_factory
 from wheat_app.main import create_app
@@ -49,7 +50,9 @@ class Db:
     def truncate_all(self) -> None:
         async def go(session):
             await session.execute(
-                text("TRUNCATE auth_identities, users RESTART IDENTITY CASCADE")
+                text(
+                    "TRUNCATE entries, transfers, accounts, auth_identities, users RESTART IDENTITY CASCADE"
+                )
             )
 
         _run(_with_session(go))
@@ -184,14 +187,41 @@ class Db:
         return _run(_with_session(go))
 
     def delete_user(self, account: str) -> None:
+        """硬删用户及其资金数据。
+
+        有了 ``accounts_user_id_fkey`` 之后不能直接 ``DELETE FROM users``：账户行
+        引用它，而分录/凭证又引用账户，必须按外键顺序清。要测「用户被软删」请走
+        ``DELETE /auth/users/{id}``（``AdminService.delete_user``），那是产品行为。
+        """
+
         async def go(session):
-            await session.execute(
-                text(
-                    "DELETE FROM users "
-                    "WHERE id = (SELECT user_id FROM auth_identities WHERE identifier = :a)"
-                ),
-                {"a": account},
+            uid = (
+                await session.execute(
+                    text("SELECT user_id FROM auth_identities WHERE identifier = :a"),
+                    {"a": account},
+                )
+            ).scalar_one()
+            account_ids = "SELECT id FROM accounts WHERE user_id = :u"
+            transfer_ids = (
+                "SELECT id FROM transfers "
+                f"WHERE from_account_id IN ({account_ids}) "
+                f"OR to_account_id IN ({account_ids})"
             )
+            await session.execute(
+                text(f"DELETE FROM entries WHERE transfer_id IN ({transfer_ids})"),
+                {"u": uid},
+            )
+            await session.execute(
+                text(f"DELETE FROM transfers WHERE id IN ({transfer_ids})"), {"u": uid}
+            )
+            await session.execute(
+                text(f"DELETE FROM entries WHERE account_id IN ({account_ids})"),
+                {"u": uid},
+            )
+            await session.execute(
+                text("DELETE FROM accounts WHERE user_id = :u"), {"u": uid}
+            )
+            await session.execute(text("DELETE FROM users WHERE id = :u"), {"u": uid})
 
         _run(_with_session(go))
 
