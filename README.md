@@ -46,6 +46,17 @@ src/wheat_app/
 │   ├── dependencies.py          # get_*_repo / get_*_service / get_current_user
 │   ├── exceptions.py            # auth 领域异常
 │   └── tokens.py                # JWT 签发/校验 + TokenType
+├── features/funds/       # 资金域：账户 / 凭证 / 分录
+│   ├── router.py                # GET /funds/me/balance
+│   ├── service_funds.py         # 开户/充值/提现/转账/查余额（锁 + 幂等 + 余额判断）
+│   ├── repository_funds.py      # 账户与账本存储端口（Protocol）
+│   ├── repository_funds_sql.py  # 上面的 SQLAlchemy 实现（行锁、游标、约束翻译）
+│   ├── funds_orm.py             # accounts / transfers / entries 三张表 + 约束名常量
+│   ├── models.py                # 领域模型 + EntryDraft / EntryCursor
+│   ├── schemas.py               # 余额响应（Decimal 以字符串传输）
+│   ├── dependencies.py          # get_funds_repo / get_funds_service
+│   └── exceptions.py            # 资金领域异常
+├── features/onboarding/  # 注册编排：auth 建号 + funds 开户（避免 auth 反向依赖 funds）
 └── shared/               # 跨 feature 复用
     ├── constraints.py    # 字段格式约束（StrippedStr / PhoneNumber）
     ├── pii.py            # 日志用的账号脱敏（mask_identifier）
@@ -104,6 +115,7 @@ uv run pytest -q --cov=src
 | DELETE | `/auth/users/me/identities/{provider}` | 解绑登录方式（需当前密码） | access token |
 | GET | `/auth/users/{user_id}` | 用户公开资料 | 无 |
 | DELETE | `/auth/users/{user_id}` | 软删除用户 | admin |
+| GET | `/funds/me/balance` | 当前用户账户余额（字符串，4 位小数） | access token |
 
 ## 编码约定
 
@@ -126,6 +138,14 @@ uv run pytest -q --cov=src
 - 会话生命周期 = 请求（`core/dependencies.get_db` 统一 commit/rollback）。
 - repository 只 `flush()`：把唯一约束/外键错误提前到本层，才能翻译成 409/404。
 - 捕获 `IntegrityError` 后 repository 会 `rollback()`，故当前每个用例都是单步写。
+
+### 资金（金额 / 锁 / 幂等）
+
+- 金额全部用 `Decimal`，不用 `float`；列是 `Numeric(19,4)`，进位按 `AMOUNT_QUANTUM`（`0.0001`）。
+- **先锁账户再判余额**：`lock_accounts` 按 `id` 排序一次加锁（`FOR UPDATE`），这是 A→B 与 B→A 并发不死锁的原因。
+- 三个写方法（充值/提现/转账）都必须带 `idempotency_key`：同一键重放返回首次凭证，键相同但参数不同抛 `409 IDEMPOTENCY_KEY_REUSED`。
+- 记账只有一种写法：`transfers` 是凭证头，`entries` 是分录（转出负数、转入正数），**账户余额 = `SUM(entries.amount)`**，没有单独维护的余额字段。
+- 失败不写库：任何校验失败都在写凭证之前抛出，整个事务由 `get_db` 回滚。
 
 ### 其他
 
