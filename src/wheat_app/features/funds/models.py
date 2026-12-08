@@ -13,6 +13,8 @@
 ``from_account_id`` / ``to_account_id`` 表达，系统侧（充值/提现）的那一端为 ``None``。
 """
 
+from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
@@ -26,10 +28,12 @@ from wheat_app.shared.constraints import StrippedStr
 class AccountStatus(StrEnum):
     ACTIVE = "active"
     FROZEN = "frozen"
-    CLOSED = "closed"
+    CLOSED = "closed"  # 预留：当前没有销户接口，停用只走 FROZEN
 
 
 class TransferStatus(StrEnum):
+    # PENDING / FAILED 是为异步清算预留的：当前流水只在写成功后落一条 SUCCEEDED，
+    # 失败的单直接不写库，所以库里不会出现这两个值。
     PENDING = "pending"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -37,6 +41,11 @@ class TransferStatus(StrEnum):
 
 class Currency(StrEnum):
     CNY = "CNY"
+
+
+class ValidateAccountIdType(StrEnum):
+    USER = "user_id"
+    ACCOUNT = "account_id"
 
 
 class Account(BaseModel):
@@ -64,7 +73,7 @@ class Transfer(BaseModel):
     @model_validator(mode="after")
     def _validate_status_failed(self) -> "Transfer":
         if self.failure_reason is not None and self.status != TransferStatus.FAILED:
-            raise ValueError("failure_reason 必须在 status=failed 是才有值")
+            raise ValueError("failure_reason 只在 status=failed 时才允许有值")
         if self.status == TransferStatus.FAILED and self.failure_reason is None:
             raise ValueError("status=failed 时必须填写 failure_reason")
         return self
@@ -91,3 +100,19 @@ class Entry(BaseModel):
         if value == 0:
             raise ValueError("分录金额不能为 0")
         return value
+
+
+@dataclass(frozen=True, slots=True)
+class EntryDraft:
+    """待写入的分录：还没有 id 和 created_at，由数据库在插入时生成。"""
+
+    account_id: UUID
+    amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class EntryCursor:
+    """流水游标：``created_at`` 会并列，必须带上 ``id`` 才能唯一定位一行。"""
+
+    created_at: datetime
+    id: UUID

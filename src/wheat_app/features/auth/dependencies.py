@@ -91,3 +91,7 @@ async def get_current_user(
         raise AuthenticationError() from exc
 
     return await service.user_from_token_payload(payload)
+
+
+# 各 feature 的路由统一用这个别名声明「当前登录用户」，认证方式变了只改这里。
+CurrentUser = Annotated[User, Depends(get_current_user)]

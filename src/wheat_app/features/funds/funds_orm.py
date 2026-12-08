@@ -41,7 +41,10 @@ from wheat_app.features.funds.models import (
 # 数据库契约名：repository 靠这些名字把 IntegrityError 翻译成业务异常，
 # 必须与迁移落库的名字逐字相同，改这里等于改契约。
 CONSTRAINT_ACCOUNT_USER_UNIQUE = "accounts_user_id_key"
+CONSTRAINT_ACCOUNT_USER_FK = "accounts_user_id_fkey"
 CONSTRAINT_TRANSFER_IDEMPOTENCY_KEY_UNIQUE = "transfers_idempotency_key_key"
+CONSTRAINT_TRANSFER_FROM_ACCOUNT_FK = "transfers_from_account_id_fkey"
+CONSTRAINT_TRANSFER_TO_ACCOUNT_FK = "transfers_to_account_id_fkey"
 
 # CHECK 的标签：`ck` 命名约定含 ``%(constraint_name)s``，所以每条 CheckConstraint
 # 都必须给 name。标签描述的是「规则」而非字段，落库名形如
