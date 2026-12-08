@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from wheat_app.core.exception_handlers import register_exception_handlers
+from wheat_app.core.exceptions import AuthenticationError
 from wheat_app.core.logging import setup_logging
 from wheat_app.core.middleware import RequestContextMiddleware
 
@@ -92,3 +93,9 @@ def test_unexpected_error_logs_two_correlated_lines(capsys):
     assert "unhandled_exception" in out
     # 两条日志都带同一个 request_id（中间件绑定 → handler 仍可见）
     assert out.count("trace-boom") >= 2
+
+
+def test_app_error_str_uses_default_message():
+    """无参构造时 ``str(exc)`` 也应是默认文案，而不是字符串 "None"。"""
+    assert str(AuthenticationError()) == AuthenticationError.default_message
+    assert str(AuthenticationError("自定义文案")) == "自定义文案"
